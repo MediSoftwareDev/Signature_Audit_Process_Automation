@@ -5,6 +5,17 @@ namespace GetESOStatusBasedOnNEMSIS_Code
     public static class EsoAobConditionEvaluator
     {
        
+        public static Model_NemsisFileGroup ReadFileGroup(XElement filegroup,int fileNumber)
+        {
+            string file_format= GetElementValue(filegroup, "eOther.10");
+            bool isFileGroup = true;
+            return new Model_NemsisFileGroup
+            {
+                FileFormat = file_format,
+                FileGroup= isFileGroup
+            };
+            
+        }
         public static Model_NemsisSignatureData ReadSignatureGroup(XElement group,Dictionary<string, NemsisCodeInfo> lookupCache,int groupNumber)
         {
             string signerCode = GetElementValue(group, "eOther.12");
@@ -80,12 +91,13 @@ namespace GetESOStatusBasedOnNEMSIS_Code
             Console.WriteLine(signatureData);
             Console.WriteLine();
             bool isValidAOB;
+            if (hasZipFile)
+            {
+                bool isWitnessGroup = groups.Any(g => g.SignerCode == "4512019" && g.SignatureGraphic == "true");
 
-            bool isWitnessGroup = groups.Any(g =>g.SignerCode == "4512019" && g.SignatureGraphic == "true");
+                bool hasQualifyingAob = signatureData.Any(x => x.SignerCode is "4512001" or "4512003" or "4512005") && signatureData.Any(x => x.SignerCode == "4512015");
 
-            bool hasQualifyingAob = signatureData.Any(x => x.SignerCode is "4512001" or "4512003" or "4512005") && signatureData.Any(x => x.SignerCode == "4512015");
 
-           
                 (Model_NemsisSignatureData? Group, string? Code, string Title, bool IsValid, string Message)
                 result = (hasQualifyingAob, isWitnessGroup) switch
                 {
@@ -136,68 +148,150 @@ namespace GetESOStatusBasedOnNEMSIS_Code
                         companyCode,
                         companyName);
                 }
-            
-            
-            
-            // Continue with your existing fallback when neither condition is met.
-            // bool isWitnessGroup;
-            //bool witnessGroup;
-            //bool isWitnessGroup = groups.Any(g =>g.SignerCode == "4512019" && g.SignatureGraphic == "true");
-            //bool hasQualifyingAob = signatureData.Any(x => x.SignerCode is "4512001" or "4512003" or "4512005") && signatureData.Any(x => x.SignerCode == "4512015");
 
-            //for (int i = 0; i < signatureData.Count(); i++)
-            //{
-            //    //if ((signatureData.Any(x => x.SignatureGraphic == "true")) && (signatureData.Any(x => x.SignerCode == "4512019")))
-            //    //{
-            //    //    isWitnessGroup = true;
-            //    //}
-            //    if ((signatureData.Any(x => x.SignerCode == "4512001") || signatureData.Any(x => x.SignerCode == "4512003") ||
-            //        signatureData.Any(x => x.SignerCode == "4512005")) && signatureData.Any(x => x.SignerCode == "4512015"))
-            //    {
-            //        Console.WriteLine("All three signer codes found");
-            //        isValidAOB = true;
-            //    }
 
-            //}
-            //Model_NemsisSignatureData? witnessGroup = groups.FirstOrDefault(g => g.SignerCode == "4512019" && g.SignatureGraphic == "true");// IsSignedStatus && g.HasSignatureEvidence);
-            //if (!isWitnessGroup )
-            //{
-            //    return CreateResult(
-            //        witnessGroup = null,
-            //        xmlFileName,
-            //        patientCareReportNumber,
-            //        groups.Count,
-            //        "I",
-            //        "Invalid Section 1 - Witness Signature",
-            //        false,
-            //        "Witness signature found without a qualifying patient AOB signature.",
-            //        eResponse03,
-            //        patientFirstName,
-            //        patientLastName,
-            //        companyCode,
-            //        companyName);
-            //}
-            //Model_NemsisSignatureData? patientGroup = null;// groups.FirstOrDefault(g => (g.SignerCode == "4512015" || g.IsSignedStatus) && g.HasSignatureEvidence && HasAobReason(g));
+                //Run # 11-LOCF-1008260268
+                if (!wasAudited || !hasZipFile)
+                {
+                    return CreateResult(
+                        matchedGroup: groups?.FirstOrDefault(),
+                        xmlFileName: xmlFileName,
+                        patientCareReportNumber: patientCareReportNumber,
+                        totalGroups: groups?.Count ?? 0,
+                        esoCode: "O",
+                        esoDescription: "On File With Client - Not Audited",
+                        isValid: true,
+                        reason: "The record was not selected for AOB audit.",
+                        eResponse03: eResponse03,
+                        patientFirstName: patientFirstName,
+                        patientLastName: patientLastName,
+                        companyCode: companyCode,
+                        companyName: companyName);
+                }
 
-            //if (!hasQualifyingAob)
-            //{
-            //    return CreateResult(
-            //        patientGroup = null,
-            //        xmlFileName,
-            //        patientCareReportNumber,
-            //        groups.Count,
-            //        "B",
-            //        "Valid AOB Obtained",
-            //        true,
-            //        "A signed patient AOB signature with a qualifying signature reason was found.",
-            //        eResponse03,
-            //        patientFirstName,
-            //        patientLastName,
-            //        companyCode,
-            //        companyName);
-            //}
-            //Run # 11-LOCF-1008260268
-            if (!wasAudited || !hasZipFile)
+                if (groups == null || groups.Count == 0)
+                {
+                    return CreateResult(
+                        matchedGroup: null,
+                        xmlFileName: xmlFileName,
+                        patientCareReportNumber: patientCareReportNumber,
+                        totalGroups: 0,
+                        esoCode: "C",
+                        esoDescription: "Missing AOB",
+                        isValid: false,
+                        reason: "No eOther.SignatureGroup was found.",
+                        eResponse03: eResponse03,
+                        patientFirstName: patientFirstName,
+                        patientLastName: patientLastName,
+                        companyCode: companyCode,
+                        companyName: companyName);
+                }
+
+
+
+                // =========================================================
+                // A - Valid Lifetime Signature
+                // Lifetime language must be established separately.
+                // =========================================================
+                Model_NemsisSignatureData? lifetimePatientGroup = groups.FirstOrDefault(g => (g.SignerCode == "4512015" || g.IsSignedStatus) || g.HasSignatureEvidence);
+
+                if (hasLifetimeLanguage && lifetimePatientGroup != null)
+                {
+                    return CreateResult(
+                        lifetimePatientGroup,
+                        xmlFileName,
+                        patientCareReportNumber,
+                        groups.Count,
+                        "A",
+                        "Valid Lifetime Signature",
+                        true,
+                        "Patient signature and confirmed lifetime authorization language were found.",
+                        eResponse03,
+                        patientFirstName,
+                       patientLastName,
+                        companyCode,
+                        companyName);
+                }
+
+
+                // =========================================================
+                // B - Valid Section II representative AOB
+                // Requires representative type/relationship.
+                // =========================================================
+                Model_NemsisSignatureData? representativeGroup = groups.FirstOrDefault(g => g.SignerCode == "4512017" && g.IsSignedStatus && g.HasSignatureEvidence && !string.IsNullOrWhiteSpace(g.RepresentativeCode) && HasAobReason(g));
+
+                if (representativeGroup != null)
+                {
+                    return CreateResult(
+                        representativeGroup,
+                        xmlFileName,
+                        patientCareReportNumber,
+                        groups.Count,
+                        "B",
+                        "Valid AOB Obtained",
+                        true,
+                        "Signed patient representative AOB found with documented representative relationship.",
+                        eResponse03,
+                        patientFirstName,
+                        patientLastName,
+                        companyCode,
+                        companyName);
+                }
+
+                // =========================================================
+                // N - Representative signed but relationship missing
+                // =========================================================
+                Model_NemsisSignatureData? invalidRepresentativeGroup = groups.FirstOrDefault(g => g.SignerCode == "4512017" && g.IsSignedStatus && g.HasSignatureEvidence && string.IsNullOrWhiteSpace(g.RepresentativeCode));
+
+                if (invalidRepresentativeGroup != null)
+                {
+                    return CreateResult(
+                        invalidRepresentativeGroup,
+                        xmlFileName,
+                        patientCareReportNumber,
+                        groups.Count,
+                        "N",
+                        "Invalid Section 2 - Authorized Representative Signature",
+                        false,
+                        "Patient representative signature found, but the representative relationship is missing.",
+                        eResponse03,
+                        patientFirstName,
+                        patientLastName,
+                        companyCode,
+                        companyName);
+                }
+
+                // =========================================================
+                // N - Representative signed for a non-AOB reason
+                // =========================================================
+                Model_NemsisSignatureData? representativeWrongReason = groups.FirstOrDefault(g => g.SignerCode == "4512017" && g.IsSignedStatus && g.HasSignatureEvidence && !string.IsNullOrWhiteSpace(g.RepresentativeCode) && !HasAobReason(g));
+
+                if (representativeWrongReason != null)
+                {
+                    return CreateResult(
+                        representativeWrongReason,
+                        xmlFileName,
+                        patientCareReportNumber,
+                        groups.Count,
+                        "N",
+                        "Invalid Section 2 - Authorized Representative Signature",
+                        false,
+                        "Representative signature exists, but no qualifying AOB signature reason was found.",
+                        eResponse03,
+                        patientFirstName,
+                        patientLastName,
+                        companyCode,
+                        companyName);
+                }
+
+
+
+
+                return CreateResult(groups.First(), xmlFileName, patientCareReportNumber, groups.Count,
+                    "O", "On File With Client- Not Audited ", false, "Not Audited.",
+                    eResponse03, patientFirstName, patientLastName, companyCode, companyName);
+            }
+            else
             {
                 return CreateResult(
                     matchedGroup: groups?.FirstOrDefault(),
@@ -205,230 +299,16 @@ namespace GetESOStatusBasedOnNEMSIS_Code
                     patientCareReportNumber: patientCareReportNumber,
                     totalGroups: groups?.Count ?? 0,
                     esoCode: "O",
-                    esoDescription: "On File With Client - Not Audited",
-                    isValid: true,
-                    reason: "The record was not selected for AOB audit.",
-                    eResponse03: eResponse03,
-                    patientFirstName: patientFirstName,
-                    patientLastName: patientLastName,
-                    companyCode: companyCode,
-                    companyName: companyName);
-            }
-
-            if (groups == null || groups.Count == 0)
-            {
-                return CreateResult(
-                    matchedGroup: null,
-                    xmlFileName: xmlFileName,
-                    patientCareReportNumber: patientCareReportNumber,
-                    totalGroups: 0,
-                    esoCode: "C",
-                    esoDescription: "Missing AOB",
+                    esoDescription: "PCR Document PDF file not there",
                     isValid: false,
-                    reason: "No eOther.SignatureGroup was found.",
+                    reason: "The record was not found.",
                     eResponse03: eResponse03,
                     patientFirstName: patientFirstName,
                     patientLastName: patientLastName,
                     companyCode: companyCode,
                     companyName: companyName);
             }
-
             
-
-            // =========================================================
-            // A - Valid Lifetime Signature
-            // Lifetime language must be established separately.
-            // =========================================================
-            Model_NemsisSignatureData? lifetimePatientGroup = groups.FirstOrDefault(g => (g.SignerCode == "4512015" || g.IsSignedStatus) || g.HasSignatureEvidence);
-
-            if (hasLifetimeLanguage && lifetimePatientGroup != null)
-            {
-                return CreateResult(
-                    lifetimePatientGroup,
-                    xmlFileName,
-                    patientCareReportNumber,
-                    groups.Count,
-                    "A",
-                    "Valid Lifetime Signature",
-                    true,
-                    "Patient signature and confirmed lifetime authorization language were found.",
-                    eResponse03,
-                    patientFirstName,
-                   patientLastName,
-                    companyCode,
-                    companyName);
-            }
-
-            // =========================================================
-            // B - Valid Section I patient AOB
-            // Billing/HIPAA/permission reasons can support AOB.
-            // =========================================================
-            //Model_NemsisSignatureData? patientGroup = groups.FirstOrDefault(g => (g.SignerCode == "4512015" || g.IsSignedStatus) && g.HasSignatureEvidence && HasAobReason(g));
-            // Model_NemsisSignatureData? patientGroup = groups.FirstOrDefault(g => (g.SignerCode == "4512015" || g.IsSignedStatus) && g.HasSignatureEvidence && HasAobReason(g));
-
-
-            //if (isValidAOB = true)
-            //{
-            //    return CreateResult(
-            //         null,
-            //        xmlFileName,
-            //        patientCareReportNumber,
-            //        groups.Count,
-            //        "B",
-            //        "Valid AOB Obtained",
-            //        true,
-            //        "A signed patient AOB signature with a qualifying signature reason was found.",
-            //        eResponse03,
-            //        patientFirstName,
-            //        patientLastName,
-            //        companyCode,
-            //        companyName);
-            //}
-
-            // =========================================================
-            // I - Witness signature without valid patient signature
-            // =========================================================
-            //Model_NemsisSignatureData? witnessGroup = groups.FirstOrDefault(g => g.SignerCode == "4512019" && g.SignatureGraphic == "true");// IsSignedStatus && g.HasSignatureEvidence);
-
-            //if (witnessGroup != null)
-            //{
-            //    return CreateResult(
-            //        witnessGroup = null,
-            //        xmlFileName,
-            //        patientCareReportNumber,
-            //        groups.Count,
-            //        "I",
-            //        "Invalid Section 1 - Witness Signature",
-            //        false,
-            //        "Witness signature found without a qualifying patient AOB signature.",
-            //        eResponse03,
-            //        patientFirstName,
-            //        patientLastName,
-            //        companyCode,
-            //        companyName);
-            //}
-            // =========================================================
-            // B - Valid Section II representative AOB
-            // Requires representative type/relationship.
-            // =========================================================
-            Model_NemsisSignatureData? representativeGroup =groups.FirstOrDefault(g =>g.SignerCode == "4512017" && g.IsSignedStatus && g.HasSignatureEvidence && !string.IsNullOrWhiteSpace(g.RepresentativeCode) && HasAobReason(g));
-
-            if (representativeGroup != null)
-            {
-                return CreateResult(
-                    representativeGroup,
-                    xmlFileName,
-                    patientCareReportNumber,
-                    groups.Count,
-                    "B",
-                    "Valid AOB Obtained",
-                    true,
-                    "Signed patient representative AOB found with documented representative relationship.",
-                    eResponse03,
-                    patientFirstName,
-                    patientLastName,
-                    companyCode,
-                    companyName);
-            }
-
-            // =========================================================
-            // N - Representative signed but relationship missing
-            // =========================================================
-            Model_NemsisSignatureData? invalidRepresentativeGroup = groups.FirstOrDefault(g => g.SignerCode == "4512017" && g.IsSignedStatus && g.HasSignatureEvidence && string.IsNullOrWhiteSpace(g.RepresentativeCode));
-
-            if (invalidRepresentativeGroup != null)
-            {
-                return CreateResult(
-                    invalidRepresentativeGroup,
-                    xmlFileName,
-                    patientCareReportNumber,
-                    groups.Count,
-                    "N",
-                    "Invalid Section 2 - Authorized Representative Signature",
-                    false,
-                    "Patient representative signature found, but the representative relationship is missing.",
-                    eResponse03,
-                    patientFirstName,
-                    patientLastName,
-                    companyCode,
-                    companyName);
-            }
-
-            // =========================================================
-            // N - Representative signed for a non-AOB reason
-            // =========================================================
-            Model_NemsisSignatureData? representativeWrongReason = groups.FirstOrDefault(g =>g.SignerCode == "4512017" && g.IsSignedStatus && g.HasSignatureEvidence && !string.IsNullOrWhiteSpace(g.RepresentativeCode) && !HasAobReason(g));
-
-            if (representativeWrongReason != null)
-            {
-                return CreateResult(
-                    representativeWrongReason,
-                    xmlFileName,
-                    patientCareReportNumber,
-                    groups.Count,
-                    "N",
-                    "Invalid Section 2 - Authorized Representative Signature",
-                    false,
-                    "Representative signature exists, but no qualifying AOB signature reason was found.",
-                    eResponse03,
-                    patientFirstName,
-                    patientLastName,
-                    companyCode,
-                    companyName);
-            }
-
-            
-
-            // =========================================================
-            // C - Crew signatures only
-            // =========================================================
-            //Model_NemsisSignatureData? crewGroup = groups.FirstOrDefault(g => IsCrewSigner(g.SignerCode) && g.IsSignedStatus && g.HasSignatureEvidence);
-
-            //if (crewGroup != null)
-            //{
-            //    return CreateResult(
-            //        crewGroup,
-            //        xmlFileName,
-            //        patientCareReportNumber,
-            //        groups.Count,
-            //        "C",
-            //        "Missing AOB",
-            //        false,
-            //        "Crew signatures were found, but no qualifying patient or representative AOB signature was found.",
-            //        eResponse03,
-            //        patientFirstName,
-            //        patientLastName,
-            //        companyCode,
-            //        companyName);
-            //}
-
-            // =========================================================
-            // C - Relevant signer exists but signature not obtained
-            // =========================================================
-            //Model_NemsisSignatureData? notSignedGroup = groups.FirstOrDefault(g => !g.IsSignedStatus);
-
-            //if (notSignedGroup != null)
-            //{
-            //    return CreateResult(
-            //        notSignedGroup,
-            //        xmlFileName,
-            //        patientCareReportNumber,
-            //        groups.Count,
-            //        "C",
-            //        "Missing AOB",
-            //        false,
-            //        $"Signature was not obtained. NEMSIS status: " +
-            //        $"{notSignedGroup.SignatureStatusDescription}.",
-            //        eResponse03,
-            //        patientFirstName,
-            //        patientLastName,
-            //        companyCode,
-            //        companyName);
-            //}
-
-            return CreateResult(groups.First(),xmlFileName,patientCareReportNumber,groups.Count,
-                "O", "On File With Client- Not Audited ", false, "Not Audited.",
-                eResponse03, patientFirstName, patientLastName, companyCode, companyName);
         }
         private static bool IsCrewSigner(string signerCode)
         {

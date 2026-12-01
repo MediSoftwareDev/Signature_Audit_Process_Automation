@@ -1,9 +1,10 @@
 ﻿using ClosedXML.Excel;
 using DocumentFormat.OpenXml.InkML;
+using DocumentFormat.OpenXml.Spreadsheet;
 using GetESOStatusBasedOnNEMSIS_Code;
-using System.Xml.Linq;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Xml.Linq;
 
 class Program
 {
@@ -39,8 +40,8 @@ class Program
 
      
 
-        string rootFolder = @"D:\ESO_XML_File\XML_File_Result";
-       // string rootFolder = @"D:\ESO_XML_File";
+        //string rootFolder = @"D:\ESO_XML_File\XML_File_Result";
+        string rootFolder = @"D:\ESO_XML_File";
 
         if (!Directory.Exists(rootFolder))
         {
@@ -48,13 +49,14 @@ class Program
         }
 
         //11 - LOCF - 1008260268
-        string[] archiveFolders = Directory.GetDirectories(rootFolder, "10_06_2026", SearchOption.AllDirectories);
-        //string[] archiveFolders = Directory.GetDirectories(rootFolder, "xml", SearchOption.AllDirectories);
+        //string[] archiveFolders = Directory.GetDirectories(rootFolder, "10_06_2026", SearchOption.AllDirectories);
+        string[] archiveFolders = Directory.GetDirectories(rootFolder, "xml", SearchOption.AllDirectories);
 
         Console.WriteLine($"Archive folders found: {archiveFolders.Length}");
         Console.WriteLine();
 
         bool hasZipFile = false;
+        string ZipFileFormat = "";
 
         string[] files;
         foreach (string archiveFolder in archiveFolders)
@@ -67,7 +69,7 @@ class Program
             else if (Directory.Exists(archiveFolder))
             {
                 files = Directory.GetFiles(archiveFolder, "*.xml", SearchOption.TopDirectoryOnly);
-                hasZipFile = Directory.EnumerateFiles(archiveFolder, "*.zip", SearchOption.TopDirectoryOnly).Any();
+                //hasZipFile = Directory.EnumerateFiles(archiveFolder, "*.zip", SearchOption.TopDirectoryOnly).Any();
                 //files = Directory.GetFiles(inputPath, "*.xml", SearchOption.TopDirectoryOnly);
             }
             else
@@ -232,111 +234,163 @@ class Program
                         Console.WriteLine($"ePatient.03: {lastName}");
                     }
 
-                    List<XElement> signatures = patientCareReports[i].Descendants()
-                                         .Where(x => x.Name.LocalName.Equals( "eOther.SignatureGroup",
-                                                 StringComparison.OrdinalIgnoreCase)).ToList();
+                        Console.WriteLine($"FileName          : " + Path.GetFileName(file));
+                        List<XElement> filegroup = patientCareReports[i].Descendants()
+                           .Where(x => x.Name.LocalName.Equals("eOther.FileGroup", StringComparison.OrdinalIgnoreCase)).ToList();
 
-                    Console.WriteLine( $"eOther.SignatureGroup Count: {signatures.Count}");
-
-                    for (int j = 0; j < signatures.Count; j++)
-                    {
-                        XElement signature = signatures[j];
-
-                        Console.WriteLine();
-                        Console.WriteLine($"eOther.SignatureGroup #{j + 1}");
-                        Console.WriteLine("--------------------------------------");
+                        Console.WriteLine($"eOther.FileGroup Count: {filegroup.Count}");
+                        //Model_NemsisFileGroup
+                        var nemsisFileGroups = new List<Model_NemsisFileGroup>();
                         
-                        foreach (XElement element in signature.Elements())
-                        {
-                            elementName = element.Name.LocalName;
-
-                            if (elementName.Equals("eOther.18",StringComparison.OrdinalIgnoreCase))
+                            if(filegroup.Count>0)
                             {
-                                    //Console.WriteLine($"{elementName} = [IMAGE DATA IGNORED]");
-                                    // Console.WriteLine($"{elementName} = {element.Value.Trim()}");
-                                    try
-                                    {
-                                        string base64String = element.Value.Trim();
+                            //for (int fileGroupIndex = 0; fileGroupIndex < filegroup.Count; fileGroupIndex++)
+                            //{
+                            //    XElement xmlFileGroup = filegroup[fileGroupIndex];
+                            //    int fileNumber = fileGroupIndex + 1;
+                            //    Console.WriteLine();
+                            //    Console.WriteLine($"========== Processing FileGroup {fileNumber} ==========");
+                            //    Model_NemsisFileGroup nemsisFileGroup = EsoAobConditionEvaluator.ReadFileGroup(xmlFileGroup, fileNumber);
+                            //    //hasZipFile = true;// nemsisFileGroup.FileGroup;
+                            //    ZipFileFormat = nemsisFileGroup.FileFormat;
+                            //    if(ZipFileFormat == "pdf")
+                            //    {
+                            //        hasZipFile = true;
+                            //    }
+                            //    else
+                            //    {
+                            //        hasZipFile = false;
+                            //    }
+                            XElement? xmlFileGroup = filegroup.FirstOrDefault();
 
-                                        // Remove Base64 data URI prefix if present
-                                        if (base64String.Contains(",") &&
-                                            base64String.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                                if (xmlFileGroup != null)
+                                {
+                                    Model_NemsisFileGroup nemsisFileGroup =
+                                        EsoAobConditionEvaluator.ReadFileGroup(xmlFileGroup, 1);
+
+                                    ZipFileFormat = nemsisFileGroup.FileFormat;
+
+                                    hasZipFile = string.Equals(ZipFileFormat, "pdf", StringComparison.OrdinalIgnoreCase);
+                                }
+                                else
+                                {
+                                    hasZipFile = false;
+                                }    
+                            }
+                            else
+                            {
+                                hasZipFile = false;
+                            }
+                         
+                        var nemsisSignatureGroups = new List<Model_NemsisSignatureData>();
+                        if (hasZipFile)
+                        {
+                            List<XElement> signatureGroups =
+                                   patientCareReports[i].Descendants()
+                                                .Where(x =>
+                                                    x.Name.LocalName.Equals(
+                                                        "eOther.SignatureGroup",
+                                                        StringComparison.OrdinalIgnoreCase))
+                                                .ToList();
+
+                            Console.WriteLine($"eOther.SignatureGroup Count: {signatureGroups.Count}");
+
+                            for (int j = 0; j < signatureGroups.Count; j++)
+                            {
+                                XElement signature = signatureGroups[j];
+
+                                Console.WriteLine();
+                                Console.WriteLine($"eOther.SignatureGroup #{j + 1}");
+                                Console.WriteLine("--------------------------------------");
+
+                                foreach (XElement element in signature.Elements())
+                                {
+                                    elementName = element.Name.LocalName;
+
+                                    if (elementName.Equals("eOther.18", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        //Console.WriteLine($"{elementName} = [IMAGE DATA IGNORED]");
+                                        // Console.WriteLine($"{elementName} = {element.Value.Trim()}");
+                                        try
                                         {
-                                            base64String = base64String.Split(',')[1];
+                                            string base64String = element.Value.Trim();
+
+                                            // Remove Base64 data URI prefix if present
+                                            if (base64String.Contains(",") &&
+                                                base64String.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                base64String = base64String.Split(',')[1];
+                                            }
+
+                                            // Convert Base64 to byte array
+                                            byte[] imageBytes = Convert.FromBase64String(base64String);
+
+                                            // Create output folder
+                                            string outputFolder = @"C:\Temp\NEMSIS_Images";
+                                            Directory.CreateDirectory(outputFolder);
+
+                                            // Generate unique image filename
+                                            string fileName = $"eOther18_{Guid.NewGuid():N}.png";
+                                            string filePath = Path.Combine(outputFolder, fileName);
+
+                                            // Convert bytes to Image and save as PNG
+                                            using (var ms = new MemoryStream(imageBytes))
+                                            using (var image = System.Drawing.Image.FromStream(ms))
+                                            {
+                                                image.Save(filePath, System.Drawing.Imaging.ImageFormat.Png);
+                                            }
+                                            //SignatureValidator sv= new SignatureValidator();
+                                            SignatureValidator.CheckSignature(filePath);
+                                            Console.WriteLine($"{elementName} = Image saved: {filePath}");
+                                        }
+                                        catch (Exception ex)
+                                        {
+                                            Console.WriteLine(
+                                                $"Error converting {elementName} Base64 to image: {ex.Message}");
                                         }
 
-                                        // Convert Base64 to byte array
-                                        byte[] imageBytes = Convert.FromBase64String(base64String);
-
-                                        // Create output folder
-                                        string outputFolder = @"C:\Temp\NEMSIS_Images";
-                                        Directory.CreateDirectory(outputFolder);
-
-                                        // Generate unique image filename
-                                        string fileName = $"eOther18_{Guid.NewGuid():N}.png";
-                                        string filePath = Path.Combine(outputFolder, fileName);
-
-                                        // Convert bytes to Image and save as PNG
-                                        using (var ms = new MemoryStream(imageBytes))
-                                        using (var image = System.Drawing.Image.FromStream(ms))
-                                        {
-                                            image.Save(filePath,System.Drawing.Imaging.ImageFormat.Png);
-                                        }
-                                        //SignatureValidator sv= new SignatureValidator();
-                                        SignatureValidator.CheckSignature(filePath);
-                                        Console.WriteLine($"{elementName} = Image saved: {filePath}");
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        Console.WriteLine(
-                                            $"Error converting {elementName} Base64 to image: {ex.Message}");
+                                        continue;
                                     }
 
-                                    continue;
+                                    Console.WriteLine($"{elementName} = {element.Value.Trim()}");
+                                }
+
                             }
 
-                            Console.WriteLine($"{elementName} = {element.Value.Trim()}");
+
+                           // var nemsisSignatureGroups = new List<Model_NemsisSignatureData>();
+
+                            for (int groupIndex = 0; groupIndex < signatureGroups.Count; groupIndex++)
+                            {
+                                XElement signatureGroup = signatureGroups[groupIndex];
+                                int groupNumber = groupIndex + 1;
+
+                                Console.WriteLine();
+                                Console.WriteLine($"========== Processing SignatureGroup {groupNumber} ==========");
+
+                                Model_NemsisSignatureData nemsisData = EsoAobConditionEvaluator.ReadSignatureGroup(signatureGroup, lookupCache, groupNumber);
+
+
+                                nemsisSignatureGroups.Add(nemsisData);
+
+                                Console.WriteLine($"Signer          : {nemsisData.SignerCode} - " + $"{nemsisData.SignerDescription}");
+
+                                Console.WriteLine($"Reason          : {nemsisData.ReasonCode} - " + $"{nemsisData.ReasonDescription}");
+
+                                Console.WriteLine($"Descriptions   : {string.Join(" | ", nemsisData.ReasonDescriptions)}");
+
+                                Console.WriteLine($"Representative : {nemsisData.RepresentativeCode} - " + $"{nemsisData.RepresentativeDescription}");
+
+                                Console.WriteLine($"Status         : {nemsisData.SignatureStatusCode} - " + $"{nemsisData.SignatureStatusDescription}");
+
+                                Console.WriteLine($"Has Image      : {nemsisData.HasSignatureEvidence}");
+
+                                Console.WriteLine($"Sign Image Validate     : {nemsisData.SignatureGraphic}");
+                            }
                         }
                         
-                    }
-                    List<XElement> signatureGroups =
-                              patientCareReports[i].Descendants()
-                                           .Where(x =>
-                                               x.Name.LocalName.Equals(
-                                                   "eOther.SignatureGroup",
-                                                   StringComparison.OrdinalIgnoreCase))
-                                           .ToList();
-                    var nemsisSignatureGroups =    new List<Model_NemsisSignatureData>();
-
-                    for (int groupIndex = 0;groupIndex < signatureGroups.Count;groupIndex++)
-                    {
-                        XElement signatureGroup = signatureGroups[groupIndex];
-                        int groupNumber = groupIndex + 1;
-
-                        Console.WriteLine();
-                        Console.WriteLine($"========== Processing SignatureGroup {groupNumber} ==========");
-
-                        Model_NemsisSignatureData nemsisData = EsoAobConditionEvaluator.ReadSignatureGroup(signatureGroup,lookupCache,groupNumber);
-
-                            
-                        nemsisSignatureGroups.Add(nemsisData);
-
-                        Console.WriteLine($"Signer          : {nemsisData.SignerCode} - " + $"{nemsisData.SignerDescription}");
-
-                        Console.WriteLine($"Reason          : {nemsisData.ReasonCode} - " + $"{nemsisData.ReasonDescription}");
-                        
-                        Console.WriteLine( $"Descriptions   : {string.Join(" | ", nemsisData.ReasonDescriptions)}");
-                        
-                        Console.WriteLine( $"Representative : {nemsisData.RepresentativeCode} - " + $"{nemsisData.RepresentativeDescription}");
-
-                        Console.WriteLine( $"Status         : {nemsisData.SignatureStatusCode} - " + $"{nemsisData.SignatureStatusDescription}");
-
-                        Console.WriteLine( $"Has Image      : {nemsisData.HasSignatureEvidence}");
-                        
-                        Console.WriteLine( $"Sign Image Validate     : {nemsisData.SignatureGraphic}");
-                    }
                     
-                    Model_EsoStatusResult finalResult = EsoAobConditionEvaluator.EvaluateAllSignatureGroups(nemsisSignatureGroups, Path.GetFileName(file), i + 1, elementValue,  firstName, lastName, getCompanyInfo.CompanyCode,getCompanyInfo.CompanyName, hasZipFile);
+                    Model_EsoStatusResult finalResult = EsoAobConditionEvaluator.EvaluateAllSignatureGroups(nemsisSignatureGroups, Path.GetFileName(file), i + 1, elementValue,  firstName, lastName, getCompanyInfo.CompanyCode,getCompanyInfo.CompanyName, hasZipFile:hasZipFile);
                     excelResults.Add(finalResult);
                     Console.WriteLine();
                     Console.WriteLine("=======================================");

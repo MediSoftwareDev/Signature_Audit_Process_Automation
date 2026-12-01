@@ -64,5 +64,12 @@ namespace GetESOStatusBasedOnNEMSIS_Code
                 return ReasonCodes.Contains(reasonCode, StringComparer.OrdinalIgnoreCase);
             }
         }   
+        
+        public class Model_NemsisFileGroup
+        {
+            public int GroupNumber { get; set; }
+            public bool FileGroup { get; set; }
+            public string FileFormat { get; set; } ="";
+    }
     
 }
